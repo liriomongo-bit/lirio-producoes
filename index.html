@@ -114,6 +114,7 @@ textarea{resize:vertical;min-height:80px}
 .sync-bar.offline .dot{background:var(--warning)}
 .sync-bar.error .dot{background:var(--danger)}
 </style>
+<base target="_blank">
 </head>
 <body>
 
@@ -396,15 +397,6 @@ textarea{resize:vertical;min-height:80px}
 
 <script type="module">
 // ===== FIREBASE CONFIG =====
-// SUBSTITUA ESTAS CREDENCIAIS PELAS SUAS DO FIREBASE
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
-
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
   apiKey: "AIzaSyCVcWqLHwQNl_z4BWpHPp__16Iu9JOB7AE",
   authDomain: "lirio-producoes.firebaseapp.com",
@@ -415,29 +407,25 @@ const firebaseConfig = {
   appId: "1:778545250585:web:83498f6c5bc95431be0588",
   measurementId: "G-CL6TL3SE1J"
 };
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
 // ===== FIM FIREBASE CONFIG =====
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
 import { getDatabase, ref, set, onValue, remove } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-database.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js";
 
-let app, db, auth, userId = null, firebaseReady = true;
+let fbApp, db, auth, userId = null, firebaseReady = false;
 
 function initFirebase(){
-  const isConfigured = firebaseConfig.apiKey && !firebaseConfig.apiKey.includes("AIzaSyCVcWqLHwQNl_z4BWpHPp__16Iu9JOB7AE");
+  const isConfigured = firebaseConfig.apiKey && firebaseConfig.apiKey.startsWith("AIza");
   if(!isConfigured){
     updateSyncStatus("offline", "Firebase não configurado — a usar localStorage");
-    document.getElementById("firebase-status").textContent = "Firebase não configurado. Edita o ficheiro index.html e cola as tuas credenciais.";
+    document.getElementById("firebase-status").textContent = "Firebase não configurado.";
     return false;
   }
   try{
-    app = initializeApp(firebaseConfig);
-    db = getDatabase(app);
-    auth = getAuth(app);
+    fbApp = initializeApp(firebaseConfig);
+    db = getDatabase(fbApp);
+    auth = getAuth(fbApp);
     onAuthStateChanged(auth, user => {
       if(user){ userId = user.uid; firebaseReady = true; updateSyncStatus("online", "Sincronizado com a nuvem"); document.getElementById("firebase-status").textContent = "Firebase ligado — dados na nuvem"; loadFromFirebase(); }
       else { signInAnonymously(auth).catch(e => { updateSyncStatus("error", "Erro de autenticação: " + e.message); }); }
@@ -648,7 +636,13 @@ window.previewFatura = function(id){
   openModal('modal-preview-fatura');
 };
 window.downloadFatura = function(){ if(!curFat)return; const html=document.getElementById('preview-fatura-content').innerHTML; const blob=new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Fatura ${curFat.numero}</title><style>body{font-family:Arial,sans-serif;max-width:700px;margin:40px auto;padding:20px;color:#111}</style></head><body>${html}</body></html>`],{type:'text/html'}); dl(blob,`${curFat.numero}.html`); showToast('Fatura descarregada'); };
-window.shareFatura = function(){ if(!curFat)return; const f=curFat; const text=`Fatura ${f.numero} — ${f.clienteNome}\nServiço: ${f.servico} (${f.estilo})\nValor: ${fmtAOA(f.valor)}\nEstado: ${f.estado}\n\n${data.config.nome}\n${data.config.telefone}`; if(navigator.share){navigator.share({title:`Fatura ${f.numero}`,text});}else{navigator.clipboard.writeText(text).then(()=>showToast('Copiado para a área de transferência'));}};
+window.shareFatura = function(){ if(!curFat)return; const f=curFat; const text=`Fatura ${f.numero} — ${f.clienteNome}
+Serviço: ${f.servico} (${f.estilo})
+Valor: ${fmtAOA(f.valor)}
+Estado: ${f.estado}
+
+${data.config.nome}
+${data.config.telefone}`; if(navigator.share){navigator.share({title:`Fatura ${f.numero}`,text});}else{navigator.clipboard.writeText(text).then(()=>showToast('Copiado para a área de transferência'));} };
 
 // ===== MUSICOS =====
 window.saveMusico = function(){
@@ -735,7 +729,12 @@ Artista: ${esc(c.musicoNome)}
   openModal('modal-preview-contrato');
 };
 window.downloadContrato = function(){ if(!curCon)return; const html=document.getElementById('preview-contrato-content').innerHTML; const blob=new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Contrato ${curCon.numero}</title><style>body{font-family:Arial,sans-serif;max-width:700px;margin:40px auto;padding:20px;color:#111;line-height:1.7}</style></head><body>${html}</body></html>`],{type:'text/html'}); dl(blob,`${curCon.numero}.html`); showToast('Contrato descarregado'); };
-window.shareContrato = function(){ if(!curCon)return; const c=curCon; const text=`Contrato ${c.numero} — ${c.musicoNome}\nEvento: ${c.cliente}\nData: ${fmtDate(c.data)}\nValor: ${fmtAOA(c.valor)}\n\n${data.config.nome}`; if(navigator.share){navigator.share({title:`Contrato ${c.numero}`,text});}else{navigator.clipboard.writeText(text).then(()=>showToast('Copiado para a área de transferência'));}};
+window.shareContrato = function(){ if(!curCon)return; const c=curCon; const text=`Contrato ${c.numero} — ${c.musicoNome}
+Evento: ${c.cliente}
+Data: ${fmtDate(c.data)}
+Valor: ${fmtAOA(c.valor)}
+
+${data.config.nome}`; if(navigator.share){navigator.share({title:`Contrato ${c.numero}`,text});}else{navigator.clipboard.writeText(text).then(()=>showToast('Copiado para a área de transferência'));} };
 
 // ===== DASHBOARD =====
 function renderDashboard(){
