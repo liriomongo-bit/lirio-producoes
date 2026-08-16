@@ -115,6 +115,7 @@ textarea{resize:vertical;min-height:80px}
 .sync-bar.error .dot{background:var(--danger)}
 </style>
 <base target="_blank">
+<base target="_blank">
 </head>
 <body>
 
@@ -427,8 +428,13 @@ function initFirebase(){
     db = getDatabase(fbApp);
     auth = getAuth(fbApp);
     onAuthStateChanged(auth, user => {
-      if(user){ userId = user.uid; firebaseReady = true; updateSyncStatus("online", "Sincronizado com a nuvem"); document.getElementById("firebase-status").textContent = "Firebase ligado — dados na nuvem"; loadFromFirebase(); }
-      else { signInAnonymously(auth).catch(e => { updateSyncStatus("error", "Erro de autenticação: " + e.message); }); }
+      firebaseReady = true;
+      updateSyncStatus("online", "Sincronizado com a nuvem");
+      document.getElementById("firebase-status").textContent = "Firebase ligado — dados na nuvem";
+      loadFromFirebase();
+    });
+    signInAnonymously(auth).catch(e => {
+      console.log("Auth anônima falhou, continuando offline:", e.message);
     });
     return true;
   }catch(e){
@@ -443,7 +449,7 @@ function updateSyncStatus(status, text){
   document.getElementById("sync-text").textContent = text;
 }
 
-function dbRef(path){ return ref(db, `users/${userId}/${path}`); }
+function dbRef(path){ return ref(db, `studio_lirio/${path}`); }
 
 // ===== DATA =====
 const ESTILOS = [
