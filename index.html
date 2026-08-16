@@ -266,6 +266,19 @@ textarea{resize:vertical;min-height:80px}
         </div>
       </div>
       <div class="card" style="max-width:520px;margin-top:16px">
+      <div style="font-size:15px;font-weight:600;margin-bottom:10px">Diagnóstico & Sincronização</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:10px">
+        Se os dados não aparecem no outro dispositivo, use os botões abaixo:
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn btn-primary" onclick="forceSync()">🔄 Forçar sincronização</button>
+        <button class="btn btn-secondary" onclick="checkFirebaseRules()">🔍 Testar permissões</button>
+        <button class="btn btn-danger" onclick="clearAndReload()">🗑️ Limpar dados locais</button>
+      </div>
+      <pre id="debug-log" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;font-size:11px;color:var(--text2);max-height:200px;overflow:auto;white-space:pre-wrap"></pre>
+    </div>
+
+    <div class="card" style="max-width:520px;margin-top:16px">
         <div style="font-size:15px;font-weight:600;margin-bottom:10px">Sobre</div>
         <div style="font-size:13px;color:var(--text2);line-height:1.8">
           <strong>LÍRIO PRODUÇÕES</strong> — Estúdio Musical<br>
@@ -414,7 +427,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebas
 import { getDatabase, ref, set, onValue, remove } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-database.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js";
 
-let fbApp, db, auth, userId = null, firebaseReady = false;
+let fbApp, db, auth, userId = null, firebaseOnline = false, firebaseReady = false;
 
 function initFirebase(){
   const isConfigured = firebaseConfig.apiKey && firebaseConfig.apiKey.startsWith("AIza");
@@ -427,18 +440,42 @@ function initFirebase(){
     fbApp = initializeApp(firebaseConfig);
     db = getDatabase(fbApp);
     auth = getAuth(fbApp);
+
+    // Listener REAL de conectividade — só fica online quando o Firebase confirma
+    const connectedRef = ref(db, ".info/connected");
+    onValue(connectedRef, snap => {
+      if(snap.val() === true){
+        firebaseOnline = true;
+        updateSyncStatus("online", "Sincronizado com a nuvem");
+        document.getElementById("firebase-status").textContent = "Firebase ligado — dados na nuvem";
+        logDebug("✓ Internet + Firebase online detectados");
+        // Tenta autenticar e depois carrega
+        signInAnonymously(auth).then(() => {
+          firebaseReady = true;
+          loadFromFirebase();
+          pushLocalToCloud(); // envia dados locais pendentes
+        }).catch(e => {
+          logDebug("Auth anônima falhou: " + e.message);
+        });
+      } else {
+        firebaseOnline = false;
+        firebaseReady = false;
+        updateSyncStatus("offline", "Sem internet — a usar dados locais");
+        document.getElementById("firebase-status").textContent = "Offline — dados apenas neste dispositivo";
+        logDebug("✗ Sem ligação à internet. Modo offline.");
+      }
+    });
+
+    // Auth state (só informativo agora)
     onAuthStateChanged(auth, user => {
-      firebaseReady = true;
-      updateSyncStatus("online", "Sincronizado com a nuvem");
-      document.getElementById("firebase-status").textContent = "Firebase ligado — dados na nuvem";
-      loadFromFirebase();
+      if(user){ userId = user.uid; logDebug("Auth OK — UID: " + user.uid.slice(0,8)+"..."); }
+      else { logDebug("Sem sessão auth — a tentar..."); }
     });
-    signInAnonymously(auth).catch(e => {
-      console.log("Auth anônima falhou, continuando offline:", e.message);
-    });
+
     return true;
   }catch(e){
     updateSyncStatus("error", "Erro Firebase: " + e.message);
+    logDebug("ERRO CRÍTICO Firebase: " + e.message);
     return false;
   }
 }
@@ -473,18 +510,40 @@ let curFat = null, curCon = null;
 
 // ===== FIREBASE SYNC =====
 function loadFromFirebase(){
-  if(!firebaseReady) return;
+  if(!firebaseOnline || !db){
+    logDebug("loadFromFirebase abortado — sem ligação");
+    return;
+  }
+  logDebug("Carregando dados da nuvem (studio_lirio/)...");
   const paths = ['clientes','faturas','musicos','contratos','config','nextIds'];
   paths.forEach(p => {
     onValue(dbRef(p), snap => {
       const val = snap.val();
+      logDebug(p + ": " + (val ? Object.keys(val).length + " registos" : "vazio"));
       if(val !== null){
         data[p] = val;
         setLocalData(data);
         renderAll();
       }
+    }, err => {
+      logDebug("ERRO ao ler " + p + ": " + err.message);
     });
   });
+}
+
+function pushLocalToCloud(){
+  if(!firebaseOnline || !db){
+    logDebug("pushLocalToCloud abortado — sem ligação");
+    return;
+  }
+  logDebug("Enviando dados locais para a nuvem...");
+  fbSet('clientes', data.clientes);
+  fbSet('faturas', data.faturas);
+  fbSet('musicos', data.musicos);
+  fbSet('contratos', data.contratos);
+  fbSet('config', data.config);
+  fbSet('nextIds', data.nextIds);
+  logDebug("Dados locais enviados!");
 }
 
 function fbSet(path, value){
@@ -496,13 +555,16 @@ function fbRemove(path){
 
 function persist(){
   setLocalData(data);
-  if(firebaseReady){
+  if(firebaseOnline && firebaseReady){
     fbSet('clientes', data.clientes);
     fbSet('faturas', data.faturas);
     fbSet('musicos', data.musicos);
     fbSet('contratos', data.contratos);
     fbSet('config', data.config);
     fbSet('nextIds', data.nextIds);
+    logDebug("Dados persistidos na nuvem");
+  } else {
+    logDebug("Dados salvos apenas localmente (offline)");
   }
 }
 
@@ -576,6 +638,47 @@ function iso(){ return new Date().toISOString().split('T')[0]; }
 function clr(ids){ ids.forEach(id=>document.getElementById(id).value=''); }
 function dl(blob,name){ const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
 function showToast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),3000); }
+
+
+// ===== DEBUG & EMERGENCY =====
+function logDebug(msg){
+  const el = document.getElementById('debug-log');
+  if(el){ el.textContent += '[' + new Date().toLocaleTimeString() + '] ' + msg + '\n'; }
+  console.log('[LIRIO DEBUG]', msg);
+}
+
+window.forceSync = function(){
+  logDebug("Forçando sincronização manual...");
+  if(!db){ logDebug("ERRO: Firebase DB não inicializado!"); return; }
+  if(!firebaseOnline){ logDebug("ERRO: Sem ligação à internet!"); showToast('Sem internet'); return; }
+  pushLocalToCloud();
+  loadFromFirebase();
+  logDebug("Sincronização forçada. Verifique outro dispositivo em 5 segundos.");
+  showToast('Sincronização forçada');
+};
+
+window.clearAndReload = function(){
+  if(!confirm('Isso vai apagar TODOS os dados locais e recarregar. Tem certeza?')) return;
+  localStorage.removeItem(LOCAL_KEY);
+  sessionStorage.removeItem('lirio_auth');
+  logDebug("localStorage limpo. Recarregando...");
+  location.reload(true);
+};
+
+window.checkFirebaseRules = async function(){
+  if(!db){ logDebug("ERRO: Firebase não inicializado"); return; }
+  if(!firebaseOnline){ logDebug("ERRO: Sem ligação à internet"); showToast('Sem internet'); return; }
+  try{
+    const testRef = ref(db, 'studio_lirio/_test_write');
+    await set(testRef, {timestamp: Date.now()});
+    await remove(testRef);
+    logDebug("✓ Firebase permissões OK — leitura/escrita funcionando");
+    showToast('Firebase OK');
+  }catch(e){
+    logDebug("✗ ERRO DE PERMISSÃO: " + e.message);
+    logDebug("→ Vá ao console Firebase > Realtime Database > Regras");
+  }
+};
 
 // ===== CLIENTES =====
 window.saveCliente = function(){
@@ -786,6 +889,7 @@ if(sessionStorage.getItem('lirio_auth')==='1'){
   document.getElementById('page-login').classList.remove('active');
   document.getElementById('page-app').classList.add('active');
   initApp();
+  logDebug("App iniciado. Aguardando ligação Firebase...");
 }
 
 // Service Worker
